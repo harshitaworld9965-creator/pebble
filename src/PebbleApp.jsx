@@ -1,3 +1,4 @@
+import { ThemeToggle } from "./Theme.jsx";
 import { apiFetch, uploadFile } from "./supabase.js";
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
@@ -3446,6 +3447,7 @@ export default function PebbleApp({ onSignOut }) {
             <strong>{route.tab}</strong>
           </span>
           <div className="topbar-actions">
+            <ThemeToggle />
             <span
               className={`sync-state ${offline || sync === "Change not saved" ? "attention" : ""}`}
               role="status"

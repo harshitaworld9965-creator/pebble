@@ -1,3 +1,4 @@
+import { ThemeToggle } from "./Theme.jsx";
 import { useState } from "react";
 import { LogIn, UserPlus, Mail, KeyRound, Sparkles, Heart } from "lucide-react";
 import { supabase } from "./supabase.js";
@@ -53,6 +54,7 @@ export default function AuthScreen({ recovery = false, onRecovered }) {
   };
   return (
     <main className="auth-shell">
+      <div className="auth-theme"><ThemeToggle /></div>
       <div className="auth-brand">
         <span>
           pebble<span>.</span>
