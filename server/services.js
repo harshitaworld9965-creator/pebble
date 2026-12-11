@@ -1,3 +1,4 @@
+import { boundedFetch } from "../lib/network.js";
 import { createClient } from "@supabase/supabase-js";
 import { emptyWorkspace, mutate } from "../lib/domain.js";
 export const TABLE = "pebble_workspaces",
@@ -44,7 +45,7 @@ export function makeServices(clientFactory = createClient) {
         { status: 503 },
       );
     const client = clientFactory(url, key, {
-      global: { headers: { Authorization: authorization } },
+      global: { headers: { Authorization: authorization }, fetch: boundedFetch((...args) => fetch(...args), 12000) },
       auth: {
         persistSession: false,
         autoRefreshToken: false,
@@ -111,8 +112,8 @@ export function makeServices(clientFactory = createClient) {
     }
     return { ...current, signedFiles };
   }
-  async function save(user, revision, command) {
-    const current = await load(user);
+  async function save(user, revision, command, current) {
+    current ??= await load(user);
     if (current.workspace.recentRequests.includes(command.requestId))
       return current;
     if (!Number.isSafeInteger(revision) || current.revision !== revision)

@@ -11,6 +11,7 @@ function harness() {
     objects = new Map();
   process.env.VITE_SUPABASE_URL = "https://pebble-tests.supabase.co";
   process.env.VITE_SUPABASE_PUBLISHABLE_KEY = "test-publishable-key";
+  const storage = { signingUnavailable: false, signingCalls: 0 };
   const fetch = async (url, options = {}) => {
     const request = new Request(url, options),
       u = new URL(request.url),
@@ -71,6 +72,8 @@ function harness() {
     }
     const prefix = "/storage/v1/object/";
     if (u.pathname.startsWith(prefix + "sign/pebble-files")) {
+      storage.signingCalls++;
+      if (storage.signingUnavailable) throw Error("Storage signing unavailable");
       const body = await request.json();
       return json(
         body.paths.map((path) => ({
@@ -132,7 +135,7 @@ function harness() {
     const response = await routes[kind][method](request);
     return { status: response.status, ...(await response.json()) };
   };
-  return { call, objects, rows };
+  return { call, objects, rows, storage };
 }
 const command = (type, id, data) => ({
   type,
@@ -203,8 +206,20 @@ test("uploaded files are validated, linked immutably and signed only for their o
   });
   assert.equal(current.status, 200, JSON.stringify(current));
   assert.equal(current.workspace.resumes[0].versions[0].id, "v1");
-  assert.ok(current.signedFiles.v1.view.includes("/storage/v1/object/sign/"));
-  assert.ok(current.signedFiles.v1.download.includes("download=resume.pdf"));
+  assert.equal(current.signedFiles, undefined);
+  const links = await h.call("workspace", "GET");
+  assert.ok(links.signedFiles.v1.view.includes("/storage/v1/object/sign/"));
+  assert.ok(links.signedFiles.v1.download.includes("download=resume.pdf"));
+  // Storage URL outages must not delay or turn a committed metadata save into an error.
+  const calls = h.storage.signingCalls;
+  h.storage.signingUnavailable = true;
+  const edited = await h.call("workspace", "POST", "token-a", {
+    revision: current.revision,
+    command: command("resume.save", "resume", { name: "Edited résumé", notes: "Updated description" }),
+  });
+  assert.equal(edited.status, 200, JSON.stringify(edited));
+  assert.equal(edited.workspace.resumes[0].notes, "Updated description");
+  assert.equal(h.storage.signingCalls, calls);
   const duplicate = await h.call("files", "POST", "token-a", {
     revision: 0,
     command: c,

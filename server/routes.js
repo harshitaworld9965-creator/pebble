@@ -30,12 +30,8 @@ export function makeRoutes(services = defaults) {
           validateCommand(command);
           if (["version.add", "attachment.add"].includes(command.type))
             throw Error("Use the file upload action.");
-          return json(
-            await services.present(
-              user,
-              await services.save(user, revision, command),
-            ),
-          );
+          // Saving metadata must not wait for private download URL generation.
+          return json(await services.save(user, revision, command));
         } catch (e) {
           return failure(e);
         }
@@ -53,7 +49,7 @@ export function makeRoutes(services = defaults) {
             throw Error("Invalid file action.");
           const current = await services.load(user);
           if (current.workspace.recentRequests.includes(command.requestId))
-            return json(await services.present(user, current));
+            return json(current);
           if (current.revision !== body.revision)
             throw Object.assign(
               Error(
@@ -103,8 +99,8 @@ export function makeRoutes(services = defaults) {
               mime,
               size: file.size,
             },
-          });
-          return json(await services.present(user, result));
+          }, current);
+          return json(result);
         } catch (e) {
           return failure(e);
         }
