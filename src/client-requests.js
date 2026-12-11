@@ -1,8 +1,8 @@
 import { boundedFetch, withDeadline } from "../lib/network.js";
-export function makeClientRequests(supabase, fetcher = (...args) => fetch(...args), {
+export function makeClientRequests(supabase, fetcher = (...args) => globalThis.fetch(...args), {
   authTimeout = 12000, requestTimeout = 40000, uploadTimeout = 90000,
 } = {}) {
-  const fetch = boundedFetch(fetcher, requestTimeout);
+  const requestFetch = boundedFetch(fetcher, requestTimeout);
   const authMessage = "Your sign-in connection stalled. Your draft is still here. Try again; if this continues, reopen Pebble.";
   const session = () => withDeadline(() => supabase.auth.getSession(), authTimeout, authMessage);
   async function apiFetch(path, options = {}) {
@@ -11,7 +11,7 @@ export function makeClientRequests(supabase, fetcher = (...args) => fetch(...arg
     if (error || !data.session)
       throw Error("Please sign in to open your workspace.");
     const request = (token) =>
-      fetch(path, {
+      requestFetch(path, {
         ...options,
         headers: { ...options.headers, Authorization: "Bearer " + token },
       });
