@@ -659,6 +659,8 @@ export default function PebbleApp({ onSignOut }) {
     toastTimer.current = setTimeout(() => setToast(""), 5000);
   }, []);
   const applyResponse = useCallback((data) => {
+    // A refresh started before a save can finish afterwards on a slow connection.
+    if (data.revision < revisionRef.current) return;
     setS(data.workspace);
     if (data.signedFiles) setFileURLs(data.signedFiles);
     revisionRef.current = data.revision;
@@ -775,6 +777,7 @@ export default function PebbleApp({ onSignOut }) {
     saving.current = true;
     setBusy(true);
     setSync(file ? "Uploading…" : "Saving…");
+    let saved = false;
     try {
       const signature = JSON.stringify(c) + (file ? file.name + file.size : "");
       if (pending.current?.signature !== signature)
@@ -795,6 +798,7 @@ export default function PebbleApp({ onSignOut }) {
         throw Error(result.error || "Could not save. Try again.");
       }
       applyResponse(result);
+      saved = true;
       pending.current = null;
       setSync("All changes saved");
       if (
@@ -812,6 +816,8 @@ export default function PebbleApp({ onSignOut }) {
     } finally {
       saving.current = false;
       setBusy(false);
+      // File links load separately; a slow signing service cannot hold Save open.
+      if (file && saved) refresh().catch(() => {});
     }
   };
   const act = async (c, message = "Saved") => {
