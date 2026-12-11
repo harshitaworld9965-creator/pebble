@@ -4,6 +4,7 @@ import { configured, supabase } from "./supabase.js";
 import PebbleApp, { Mascot } from "./PebbleApp.jsx";
 import AuthScreen from "./AuthScreen.jsx";
 import "./styles.css";
+import { ThemeProvider } from "./Theme.jsx";
 function App() {
   const [ready, setReady] = useState(false),
     [session, setSession] = useState(null),
@@ -85,4 +86,4 @@ function App() {
     );
   return <PebbleApp key={session.user.id} onSignOut={signOut} />;
 }
-createRoot(document.getElementById("root")).render(<App />);
+createRoot(document.getElementById("root")).render(<ThemeProvider><App /></ThemeProvider>);
