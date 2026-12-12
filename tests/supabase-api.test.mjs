@@ -298,3 +298,30 @@ test("cross-origin writes rejected and ordinary API refuses file finalization co
     400,
   );
 });
+
+test("simultaneous counter increments merge atomically and a lost reply retry counts once", async () => {
+  const h = harness();
+  const initial = await h.call("workspace", "GET");
+  const date = "2026-12-01";
+  const commands = [1, 5, 10].map(delta => command("counter.adjust", undefined, { date, delta }));
+  const results = await Promise.all(commands.map(c => h.call("workspace", "POST", "token-a", { revision: initial.revision, command: c })));
+  assert.deepEqual(results.map(r => r.status), [200, 200, 200]);
+  assert.equal((await h.call("workspace", "GET")).workspace.dailyApplications[date], 16);
+  const retried = await h.call("workspace", "POST", "token-a", { revision: initial.revision, command: commands[0] });
+  assert.equal(retried.workspace.dailyApplications[date], 16);
+  assert.equal((await h.call("workspace", "GET", "token-b")).workspace.dailyApplications[date], undefined);
+});
+
+test("manual counter edits merge unrelated work and reject concurrent changes to the same day", async () => {
+  const h = harness();
+  let s = await h.call("workspace", "GET");
+  const date = "2026-12-01";
+  const unrelated = await h.call("workspace", "POST", "token-a", { revision: s.revision, command: command("role.save", "r", { name: "Data" }) });
+  const edited = await h.call("workspace", "POST", "token-a", { revision: s.revision, command: command("counter.set", undefined, { date, expectedCount: 0, count: 25 }) });
+  assert.equal(edited.status, 200);
+  assert.equal(edited.workspace.roles[0].name, unrelated.workspace.roles[0].name);
+  const results = await Promise.all([30, 40].map(count => h.call("workspace", "POST", "token-a", { revision: edited.revision, command: command("counter.set", undefined, { date, expectedCount: 25, count }) })));
+  assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
+  const final = await h.call("workspace", "GET");
+  assert.ok([30, 40].includes(final.workspace.dailyApplications[date]));
+});

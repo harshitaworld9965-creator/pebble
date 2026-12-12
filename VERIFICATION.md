@@ -18,3 +18,22 @@ The missing-configuration screen was checked in the browser. The new Supabase si
 
 ## PostgreSQL ownership-policy checks
 The exact setup.sql was executed twice in an isolated embedded PostgreSQL engine with test-only Supabase-compatible auth/storage schema fixtures. Four tests confirmed repeatable setup, private bucket limits, workspace owner-only reads/writes, blocked owner reassignment, anonymous denial, file ownership with an intentionally broad competing Storage policy, and immutable Pebble files without changing other buckets. These tests use a real PostgreSQL policy engine; they do not simulate a hosted Supabase Auth or Storage service. No real Supabase project was modified.
+
+## Daily counter and Response Tracker — 12 December 2026
+
+- 48 automated tests pass, including real embedded PostgreSQL backfill/RLS tests,
+  owner-scoped Supabase SDK transport tests, simultaneous increments, conflicting
+  manual edits, retries after lost responses, durable deduplication beyond 40
+  saves, IST date boundaries and independent application/response analytics.
+- The data migration is tested for parity with the runtime upgrade, preservation
+  of original records, and repeatability without resetting already edited counts.
+- Local production build passes. The existing bundle-size advisory remains.
+- Isolated browser checks use synthetic workspace data and mocked API transport;
+  no test clicks modify production. Checked at 360, 390, 768, 1024 and 1440 pixels
+  with light and dark themes, no horizontal page overflow or JavaScript errors.
+- Browser flows cover +1/+5/+10, decrement, inline manual counts, earlier-day
+  editing, response creation without an extra application, separate rejection and
+  earlier-application tabs, Progress, a committed save with a lost response and
+  idempotent retry, and rollover while the page remains open at midnight IST.
+- Hosted authenticated write behaviour is verified by the API tests, not by
+  creating disposable records in the user's production workspace.

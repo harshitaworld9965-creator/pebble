@@ -1,6 +1,6 @@
 import { boundedFetch } from "../lib/network.js";
 import { createClient } from "@supabase/supabase-js";
-import { emptyWorkspace, mutate } from "../lib/domain.js";
+import { emptyWorkspace, migrateWorkspace, mutate } from "../lib/domain.js";
 export const TABLE = "pebble_workspaces",
   BUCKET = "pebble-files";
 export const allFiles = (s) => [
@@ -82,7 +82,7 @@ export function makeServices(clientFactory = createClient) {
         .single());
       if (error) throw dbError(error);
     }
-    return { workspace: data.data, revision: Number(data.revision) };
+    return { workspace: migrateWorkspace(data.data), revision: Number(data.revision) };
   }
   async function present(user, current) {
     const files = allFiles(current.workspace).filter((f) =>
@@ -112,10 +112,13 @@ export function makeServices(clientFactory = createClient) {
     }
     return { ...current, signedFiles };
   }
-  async function save(user, revision, command, current) {
+  async function save(user, revision, command, current, attempt = 0) {
     current ??= await load(user);
-    if (current.workspace.recentRequests.includes(command.requestId))
+    if (current.workspace.recentRequests.includes(command.requestId) ||
+        (command.type.startsWith("counter.") && Object.hasOwn(current.workspace.counterRequests || {}, command.requestId)))
       return current;
+    const counter = ["counter.adjust", "counter.set"].includes(command.type);
+    if (counter) revision = current.revision;
     if (!Number.isSafeInteger(revision) || current.revision !== revision)
       throw Object.assign(
         Error(
@@ -143,6 +146,7 @@ export function makeServices(clientFactory = createClient) {
     if (error) throw dbError(error);
     if (!data) {
       const latest = await load(user);
+      if (counter && attempt < 8) return save(user, latest.revision, command, latest, attempt + 1);
       if (latest.workspace.recentRequests.includes(command.requestId))
         return latest;
       throw Object.assign(

@@ -149,18 +149,14 @@ test("direct later-stage entry does not invent application date", () => {
   assert.equal(s.opportunities[0].invitation_date, "2026-12-01");
   assert.equal(analytics(s).total, 0);
 });
-test("application date correction moves activity, role links never multiply counts", () => {
+test("editing response submission dates never changes independent application counts", () => {
   let s = job(emptyWorkspace(), {
     status: "Applied",
     application_date: "2026-11-12",
   });
   s = job(s, { ...s.opportunities[0], application_date: "2026-12-02" }, t2);
-  assert.equal(activity(s).filter((a) => a.kind === "application").length, 1);
-  assert.equal(
-    activity(s).find((a) => a.kind === "application").date,
-    "2026-12-02",
-  );
-  assert.equal(analytics(s, "month", "", "2026-12-03").total, 1);
+  assert.equal(activity(s).filter((a) => a.kind === "application").length, 0);
+  assert.equal(analytics(s, "month", "", "2026-12-03").total, 0);
 });
 test("exact résumé references survive new versions and prevent referenced deletion", () => {
   let s = emptyWorkspace();

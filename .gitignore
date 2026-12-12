@@ -7,3 +7,5 @@ dist/
 .DS_Store
 
 .qa/
+# Supabase CLI local cache
+supabase/.temp/

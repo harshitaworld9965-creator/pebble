@@ -1,5 +1,5 @@
 # Pebble
-Little steps. Bigger possibilities.
+Count the effort. Track the opportunities.
 
 A private, tablet-first career workspace with Today, My Work, Job Hunt and Progress. Start with **START_HERE.md** for the exact local, Supabase, GitHub and Vercel setup.
 
@@ -24,3 +24,38 @@ Each résumé version has its own immutable Storage path. Direct uploads avoid s
 Server-side upload validation can reject an already transferred object. Abandoned or rejected uploads can remain as unreferenced private objects; they do not enter analytics. This version does not run an automatic orphan-cleanup job. Removing a source file through the app removes the corresponding object after the revision-checked save succeeds. Storage failures during deletion do not roll back the already saved record.
 
 Other apps can share the same Supabase project. Pebble uses its own table, bucket and auth storage key, and its restrictive bucket guards preserve isolation even when another app has broad permissive Storage policies. Auth accounts are still project-wide, so an existing account can be reused. No other app's schema, records or authentication settings are changed automatically.
+
+## Application counts and responses
+
+Today opens with an IST daily application counter: +1 / +5 / +10, subtract one,
+and inline manual edits for today or any earlier date. Counts start at zero on
+new days without deleting history. Week totals use Monday–Sunday; months use
+calendar months in IST. No company, role or résumé is required to count effort.
+
+Individual opportunities now belong to the Response Tracker. It supports
+recruiter replies, assessments, interviews, offers, rejection and withdrawal.
+Rejected records have a separate tab; existing unresponded applications are in
+Earlier applications, and saved jobs remain available. Original fields, exact
+résumé versions, files, timeline history and record IDs are retained. Creating,
+editing or removing response records never adjusts application counts.
+
+`dailyApplications` and durable `counterRequests` live in the existing
+owner-protected workspace JSON. Counter additions retry revision conflicts
+against the latest workspace; retries keep their original request ID. Manual
+replacements compare the original daily count, preserving concurrent edits.
+All other workspace saves keep their existing revision conflict protection.
+
+The repeatable data migration in `supabase/migrations/` backfills one application
+per existing non-empty `application_date`, grouped by date. It adds fields without
+rewriting original records. The server also upgrades legacy documents on read,
+and saves the upgraded document with the next mutation. Existing workspace RLS,
+Storage policies, bucket and Supabase project remain unchanged. No background
+midnight job is needed: the current day is derived from IST, including while the
+app stays open overnight and when it resumes from the background.
+
+Application analytics use daily counts across all roles. Response, interview and
+offer totals use their respective event dates; active opportunities exclude
+rejected, withdrawn, accepted and no-response records. Period ratios compare
+period event totals with period application effort, so replies can relate to older
+applications. The dashboard response rate uses lifetime totals. Unknown submission
+dates remain unknown and no submissions are inferred from responses.

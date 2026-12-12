@@ -1,3 +1,4 @@
+import ApplicationCounter, { useISTDay } from "./ApplicationCounter.jsx";
 import { ThemeToggle } from "./Theme.jsx";
 import { apiFetch, uploadFile } from "./supabase.js";
 import React, { useState, useEffect, useRef, useCallback } from "react";
@@ -50,6 +51,10 @@ import {
 } from "lucide-react";
 import {
   STATUSES,
+  LEGACY_STATUSES,
+  applicationCounts,
+  applicationSummary,
+  responseSection,
   PROJECT_STATUSES,
   EFFORTS,
   day,
@@ -533,12 +538,12 @@ const projectFields = [
   f("live", "Live project link", "url", null, true),
   f("notes", "Notes", "textarea", null, true),
 ];
-function opportunityFields(s, full = false) {
+function opportunityFields(s, full = false, currentStatus = "Recruiter response") {
   const basic = [
     f("title", "Job title", "text", null, false, true),
     f("company", "Company", "text", null, false, true),
     f("url", "Job listing link", "url", null, !full),
-    f("status", "Status", "select", STATUSES, false),
+    f("status", "Status", "select", STATUSES.includes(currentStatus) ? STATUSES : [currentStatus, ...STATUSES], false),
     f(
       "application_date",
       "Application date",
@@ -546,7 +551,7 @@ function opportunityFields(s, full = false) {
       null,
       !full,
       false,
-      "Leave blank if you have not submitted. Applied defaults to today. Later stages do not invent a submission date.",
+      "Optional reference only. This never changes your daily application count.",
     ),
     f(
       "role",
@@ -626,6 +631,7 @@ function opportunityFields(s, full = false) {
   ];
 }
 export default function PebbleApp({ onSignOut }) {
+  const istToday = useISTDay();
   const [s, setS] = useState(null),
     [fileURLs, setFileURLs] = useState({}),
     [revision, setRevision] = useState(0),
@@ -762,7 +768,7 @@ export default function PebbleApp({ onSignOut }) {
     go(
       type === "opportunity" ? "Job Hunt" : "My Work",
       type === "opportunity"
-        ? "Applications"
+        ? responseSection(s.opportunities.find(o => o.id === id) || {})
         : type === "resume"
           ? "Résumés"
           : "Projects",
@@ -782,7 +788,7 @@ export default function PebbleApp({ onSignOut }) {
     try {
       const signature = JSON.stringify(c) + (file ? file.name + file.size : "");
       if (pending.current?.signature !== signature)
-        pending.current = { signature, command: { ...c, requestId: uid() } };
+        pending.current = { signature, command: { ...c, requestId: c.requestId || uid() } };
       const uploaded = file ? await uploadFile(file, pending.current) : null;
       const response = await apiFetch(file ? "/api/files" : "/api/workspace", {
         method: "POST",
@@ -796,7 +802,7 @@ export default function PebbleApp({ onSignOut }) {
       const result = await response.json();
       if (!response.ok) {
         if (response.status === 409) setConflict(true);
-        throw Error(result.error || "Could not save. Try again.");
+        throw Object.assign(Error(result.error || "Could not save. Try again."), { status: response.status });
       }
       applyResponse(result);
       saved = true;
@@ -854,21 +860,22 @@ export default function PebbleApp({ onSignOut }) {
       command: (values) => ({ type: "project.save", id: p?.id, data: values }),
       submitLabel: p ? "Save project" : "Add project",
     });
-  const addOpportunity = (o) =>
+  const addOpportunity = (o, initialStatus = "Recruiter response") =>
     openForm({
-      title: o ? "Edit opportunity" : "Save a possibility",
+      title: o ? "Edit opportunity" : initialStatus === "Saved" ? "Save a possibility" : "Add an employer response",
+      description: "Keep the details you need. Your application counter stays separate.",
       values: o || {
-        status: "Saved",
+        status: initialStatus,
         arrangement: s.profile.remote ? "Remote" : "Unspecified",
         role: roleFilter,
       },
-      fields: opportunityFields(s, !!o),
+      fields: opportunityFields(s, false, o?.status || initialStatus),
       command: (values) => ({
         type: "opportunity.save",
         id: o?.id,
         data: values,
       }),
-      submitLabel: o ? "Save changes" : "Save opportunity",
+      submitLabel: o ? "Save changes" : initialStatus === "Saved" ? "Save job" : "Add response",
     });
   const uploadResume = (r) =>
     openForm({
@@ -910,27 +917,27 @@ export default function PebbleApp({ onSignOut }) {
       submitLabel: t ? "Save task" : "Add task",
     });
   const changeStatus = (o, status) => {
-    const today = day(new Date(), s.profile.timezone);
+    const today = istToday;
     const data = { ...o, status };
     if (status === "Applied") data.application_date ||= today;
     if (
-      ["Interviewing", "Offer received", "Offer accepted", "Rejected"].includes(
+      [...STATUSES.filter(x => x !== "Withdrawn"), "Interviewing", "Offer accepted"].includes(
         status,
       )
     ) {
       data.response_date ||= today;
-      if (status === "Interviewing") data.invitation_date ||= today;
+      if (["Interviewing", "Interview scheduled", "Interview completed"].includes(status)) data.invitation_date ||= today;
       if (["Offer received", "Offer accepted"].includes(status))
         data.offer_date ||= today;
       if (status === "Offer accepted") data.accepted_date ||= today;
     }
     openForm({
-      title: "Update application",
+      title: "Update response",
       description:
         "Record the dates you know. You can change these later, including correcting an outcome.",
       values: data,
       fields: [
-        f("status", "Status", "select", STATUSES),
+        f("status", "Status", "select", STATUSES.includes(o.status) ? STATUSES : [o.status, ...STATUSES]),
         f(
           "application_date",
           "Submission date",
@@ -1621,9 +1628,9 @@ export default function PebbleApp({ onSignOut }) {
             Update status
           </Button>
           {o.status === "Saved" && (
-            <Button color="mint" onClick={() => changeStatus(o, "Applied")}>
+            <Button color="mint" onClick={() => changeStatus(o, "Recruiter response")}>
               <Check size={18} />
-              Record application
+              Track employer response
             </Button>
           )}
         </div>
@@ -1900,8 +1907,11 @@ export default function PebbleApp({ onSignOut }) {
         </button>
       </div>
     );
-  const today = day(new Date(), s.profile.timezone),
+  const today = istToday,
     energy = s.profile.energyDay === today ? s.profile.energy : null;
+  const counts = applicationCounts(s);
+  const totals = applicationSummary(s, today);
+  const allStats = analytics(s, "all", "", today);
   const acts = activity(s),
     next = suggestions(s, energy, dismissed),
     stats = analytics(s, period, roleFilter, today);
@@ -1964,10 +1974,10 @@ export default function PebbleApp({ onSignOut }) {
     },
     {
       label: "Applications sent",
-      value: s.opportunities.filter((o) => o.application_date).length,
+      value: totals.lifetime,
       color: "mint",
       icon: BriefcaseBusiness,
-      go: () => go("Job Hunt", "Applications"),
+      go: () => go("Job Hunt", "Responses"),
     },
     {
       label: "Portfolio pieces",
@@ -2010,7 +2020,7 @@ export default function PebbleApp({ onSignOut }) {
             Hello, {s.profile.name.split(" ")[0]}
             <span className="hello-dot">!</span>
           </h1>
-          <p>A little space for whatever comes next.</p>
+          <p>Count the effort. Track the opportunities.</p>
         </div>
         <div className="welcome-mascot">
           <span className="mascot-spark s1">✦</span>
@@ -2018,6 +2028,14 @@ export default function PebbleApp({ onSignOut }) {
           <span className="mascot-spark s2">✧</span>
         </div>
       </header>
+      <ApplicationCounter workspace={s} today={today} busy={busy} onSave={command} />
+      <section className="stats-grid response-overview" aria-label="Opportunity overview">
+        {[["Employer responses", allStats.responses], ["Active opportunities", allStats.active],
+          ["Interviews", allStats.interviews], ["Offers", allStats.offers],
+          ["Response rate", allStats.responseRate === null ? "—" : allStats.responseRate + "%"]].map(([label, value]) =>
+          <button key={label} className="card surface stat-card" onClick={() => go("Job Hunt", "Responses")}><strong>{value}</strong><span>{label}</span></button>)}
+      </section>
+      <p className="muted small-text">Lifetime responses ÷ counted applications. Adding a response never adds to your count.</p>
       <div className="today-grid">
         <div className="today-main">
           <section className="card yellow energy-card">
@@ -2713,11 +2731,11 @@ export default function PebbleApp({ onSignOut }) {
     );
   };
   const renderHunt = () => {
-    const sub = ["Roles", "Explore", "Saved", "Applications"].includes(
+    const sub = ["Roles", "Explore", "Saved", "Responses", "Rejected", "Earlier applications"].includes(
       route.sub,
     )
       ? route.sub
-      : "Applications";
+      : "Responses";
     const isRoles = sub === "Roles";
     const selected = isRoles
       ? s.roles.find((x) => x.id === route.id)
@@ -2728,9 +2746,7 @@ export default function PebbleApp({ onSignOut }) {
         )
       : s.opportunities.filter(
           (o) =>
-            (sub === "Saved"
-              ? o.status === "Saved"
-              : o.status !== "Saved" || o.application_date) &&
+            responseSection(o) === sub &&
             (!query ||
               (o.title + " " + o.company)
                 .toLowerCase()
@@ -2745,18 +2761,18 @@ export default function PebbleApp({ onSignOut }) {
           <div>
             <div className="eyebrow">ROOM FOR YOUR NEXT CHAPTER</div>
             <h1>
-              Job Hunt<span className="hello-dot">.</span>
+              Response Tracker<span className="hello-dot">.</span>
             </h1>
-            <p>Find possibilities. Keep the details. Take your time.</p>
+            <p>Keep meaningful employer replies here. Older records are still safe.</p>
           </div>
-          <Button onClick={() => addOpportunity()}>
+          <Button onClick={() => addOpportunity(undefined, ["Saved", "Explore"].includes(sub) ? "Saved" : "Recruiter response")}>
             <Plus size={19} />
-            Quick add job
+            {["Saved", "Explore"].includes(sub) ? "Save a job" : "Add response"}
           </Button>
         </header>
         <Tabs
           label="Job Hunt sections"
-          items={["Roles", "Explore", "Saved", "Applications"]}
+          items={["Responses", "Rejected", "Earlier applications", "Saved", "Roles", "Explore"]}
           value={sub}
           onChange={(x) => {
             setQuery("");
@@ -2787,12 +2803,12 @@ export default function PebbleApp({ onSignOut }) {
                   {roleSelect}
                   <div className="select-wrap">
                     <select
-                      aria-label="Filter application status"
+                      aria-label="Filter response status"
                       value={statusFilter}
                       onChange={(e) => setStatusFilter(e.target.value)}
                     >
                       <option value="">All statuses</option>
-                      {STATUSES.map((st) => (
+                      {[...new Set([...STATUSES, ...LEGACY_STATUSES])].map((st) => (
                         <option key={st}>{st}</option>
                       ))}
                     </select>
@@ -2920,7 +2936,7 @@ export default function PebbleApp({ onSignOut }) {
                           ? "Add a role you’re curious about. Technical, creative, freelance—there’s room."
                           : sub === "Saved"
                             ? "Nothing saved yet. Explore remote opportunities or save a link."
-                            : "No applications yet. Save a job or record one you’ve already sent."
+                            : sub === "Earlier applications" ? "Your earlier application records stay here, with all their details." : sub === "Rejected" ? "Rejected opportunities are kept here, away from your active list." : "When an employer replies, add the opportunity here. Count your applications on Today."
                     }
                     action={
                       query || roleFilter || statusFilter || arrangementFilter
@@ -2932,14 +2948,14 @@ export default function PebbleApp({ onSignOut }) {
                           }
                         : isRoles
                           ? () => addRole()
-                          : () => addOpportunity()
+                          : () => addOpportunity(undefined, sub === "Saved" ? "Saved" : "Recruiter response")
                     }
                     label={
                       query || roleFilter || statusFilter || arrangementFilter
                         ? "Clear filters"
                         : isRoles
                           ? "Add a career role"
-                          : "Save a job"
+                          : sub === "Saved" ? "Save a job" : "Add response"
                     }
                     color={isRoles ? "lavender" : "mint"}
                   />
@@ -3004,14 +3020,14 @@ export default function PebbleApp({ onSignOut }) {
     )
       dates.push(day(d, "UTC"));
     while (dates.length % 7) dates.push(null);
-    const chartDates = [
-      ...new Set(stats.cohort.map((o) => o.application_date.slice(0, 7))),
-    ].sort();
+    const chartDays = Object.keys(counts).filter(d => d >= periodStart(period, today) && d <= today);
+    const chartDates = [...new Set(chartDays.map(d => d.slice(0, 7)))].sort();
+    const monthCount = (month) => chartDays.reduce((n, d) => n + (d.startsWith(month) ? counts[d] : 0), 0);
     const max = Math.max(
       1,
       ...chartDates.map(
         (d) =>
-          stats.cohort.filter((o) => o.application_date.startsWith(d)).length,
+          monthCount(d),
       ),
     );
     const weekKinds = {
@@ -3025,7 +3041,7 @@ export default function PebbleApp({ onSignOut }) {
         " uploaded",
       application:
         "application" +
-        (weekly.filter((a) => a.kind === "application").length === 1
+        (weekly.filter((a) => a.kind === "application").reduce((n, a) => n + (a.count || 1), 0) === 1
           ? ""
           : "s") +
         " sent",
@@ -3093,16 +3109,8 @@ export default function PebbleApp({ onSignOut }) {
           ))}
         </section>
         <p className="muted small-text cohort-note">
-          Application cohort: submitted{" "}
-          {period === "week"
-            ? "this week"
-            : period === "month"
-              ? "this month"
-              : "across all time"}
-          {roleFilter
-            ? " · " + s.roles.find((r) => r.id === roleFilter)?.name
-            : ""}
-          . Responses and outcomes refer to this same group.
+          Application counts include every role. Response and outcome totals use their actual dates in this period{roleFilter ? " and the selected role" : ""}.
+          {" "}Period rates compare these totals; replies can relate to earlier applications.
         </p>
         <div className="progress-main-grid">
           <section className="card surface chart-card">
@@ -3117,9 +3125,7 @@ export default function PebbleApp({ onSignOut }) {
                   aria-label="Monthly submitted applications"
                 >
                   {chartDates.map((d) => {
-                    const count = stats.cohort.filter((o) =>
-                      o.application_date.startsWith(d),
-                    ).length;
+                    const count = monthCount(d);
                     return (
                       <div key={d} className="bar-column">
                         <span>{count}</span>
@@ -3139,7 +3145,7 @@ export default function PebbleApp({ onSignOut }) {
                 </div>
                 <div className="rates">
                   <span>
-                    Response rate <strong>{stats.responseRate}%</strong>
+                    Response ratio <strong>{stats.responseRate}%</strong>
                     <small>
                       {stats.responses}/{stats.total} applications
                     </small>
@@ -3159,10 +3165,10 @@ export default function PebbleApp({ onSignOut }) {
                 <p>Your recorded applications will appear here.</p>
                 <button
                   className="text-button"
-                  onClick={() => addOpportunity()}
+                  onClick={() => go("Today")}
                 >
                   <Plus size={17} />
-                  Record an application
+                  Count applications
                 </button>
               </div>
             )}
@@ -3178,7 +3184,7 @@ export default function PebbleApp({ onSignOut }) {
             {weekly.length ? (
               <ul className="recap-list">
                 {Object.keys(weekKinds).map((k) => {
-                  const n = weekly.filter((a) => a.kind === k).length;
+                  const n = weekly.filter((a) => a.kind === k).reduce((sum, a) => sum + (a.count || 1), 0);
                   return (
                     n > 0 && (
                       <li key={k}>
@@ -3202,7 +3208,7 @@ export default function PebbleApp({ onSignOut }) {
             </small>
           </section>
         </div>
-        {stats.total > 0 && (
+        {stats.cohort.length > 0 && (
           <div className="breakdown-grid">
             {[
               [
@@ -3213,7 +3219,7 @@ export default function PebbleApp({ onSignOut }) {
                 })),
               ],
               [
-                "Applications by role",
+                "Opportunities by role",
                 [
                   ...s.roles.map((r) => ({
                     label: r.name,
@@ -3267,7 +3273,7 @@ export default function PebbleApp({ onSignOut }) {
                       (a) =>
                         a.date === d &&
                         (!roleFilter || a.roles.includes(roleFilter)),
-                    ).length
+                    ).reduce((sum, a) => sum + (a.count || 1), 0)
                   : 0;
                 return d ? (
                   <button
@@ -3338,7 +3344,7 @@ export default function PebbleApp({ onSignOut }) {
                 <button
                   key={a.id}
                   className="link-row"
-                  onClick={() => openRecord(a.type, a.record)}
+                  onClick={() => a.type === "counter" ? go("Today") : openRecord(a.type, a.record)}
                 >
                   <CheckCheck size={17} />
                   <span>{a.label}</span>
@@ -3498,7 +3504,7 @@ export default function PebbleApp({ onSignOut }) {
             <span>
               pebble<span>.</span>
             </span>
-            <small>A little less to carry.</small>
+            <small>Count the effort. Track the opportunities.</small>
             {installPrompt && (
               <button
                 className="text-button small-text"
@@ -3551,7 +3557,7 @@ export default function PebbleApp({ onSignOut }) {
                 result.workspace.opportunities.at(-1);
               go(
                 "Job Hunt",
-                o.status === "Saved" ? "Saved" : "Applications",
+                responseSection(o),
                 o.id,
               );
             }
